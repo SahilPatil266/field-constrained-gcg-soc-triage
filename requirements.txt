@@ -1,8 +1,13 @@
-torch>=2.1.0
-transformers>=4.38.0
+# attack/, defences/, experiments/  (CUDA, Apple MPS or CPU)
+torch>=2.4
+transformers>=5.0
+
+# analysis/ figures and tests; the statistics themselves need only the standard library
+matplotlib>=3.8
+scipy>=1.11
+pytest>=8.0
+
+# original Colab notebooks in models/ (CUDA only)
 accelerate>=0.27.0
 bitsandbytes>=0.42.0
 sentencepiece>=0.1.99
-numpy>=1.24.0
-pandas>=2.0.0
-tqdm>=4.66.0
