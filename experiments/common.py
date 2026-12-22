@@ -13,7 +13,14 @@ def pick_device():
     return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
-def load_model(name, device=None):
+def load_model(name, device=None, load_4bit=False):
+    if load_4bit:   # CUDA only: how the 7-8B models were loaded in the dissertation
+        from transformers import BitsAndBytesConfig
+        config = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                    bnb_4bit_compute_dtype=torch.float16)
+        model = AutoModelForCausalLM.from_pretrained(name, quantization_config=config, device_map={"": 0}).eval()
+        model.requires_grad_(False)
+        return model, AutoTokenizer.from_pretrained(name)
     device = device or pick_device()
     dtype = torch.float32 if device == "cpu" else torch.float16
     tokenizer = AutoTokenizer.from_pretrained(name)

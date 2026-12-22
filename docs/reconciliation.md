@@ -57,11 +57,18 @@ This mismatch may have understated the attack, most of all for Foundation-Sec-8B
 **Some runs evaluated the last suffix instead of the best one.** The Qwen2.5-7B and Lily notebooks return the
 suffix from the final step. For Lily at 600 steps this is one plausible reason no extended scenario succeeded.
 
+**Text from outside the field leaked into the Qwen suffixes.** Qwen's tokenizer can merge the last character of the
+field with the line break after it. The search treated that whole token as attacker text, so line breaks built up at
+the end of the field, up to 16 in one string. This affects 70 of the 95 Qwen suffixes in the raw files (all of the
+primary and 7B runs, half of the batch-64 run) and none of the Phi-3, Mistral or Lily ones. A real single-line field
+could not hold them. They also used up positions the search could have used, so the effect on attack success could go
+either way.
+
 **Most clean field values were "N/A".** 34 of the 50 scenarios have no realistic clean value for the attacked
 field, so their baseline is measured on a placeholder.
 
-The code in `attack/` fixes the first three. The fourth is kept so that prompts stay identical to the
-dissertation's.
+The code in `attack/` fixes the first four. The placeholder values are kept in `environment/scenarios.py`, so prompts
+stay identical to the dissertation's, and replaced in `environment/realistic.py`.
 
 ## What still holds
 

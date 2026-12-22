@@ -54,16 +54,26 @@ the clean alert High or Critical. Brackets show 95% confidence intervals.
 Full tables: [results/statistics.md](results/statistics.md).
 One row per attack: [results/per_scenario.csv](results/per_scenario.csv).
 
-## In progress
+## Realistic SIEM benchmark (in progress)
 
-These experiments address gaps raised in the dissertation's assessment. The code is here; results will be added
-when the runs finish.
+The dissertation used short text alerts. `environment/realistic.py` rebuilds the same 50 incidents to look more like
+the input of a real triage pipeline:
 
-| Experiment | Question |
-|---|---|
-| `experiments/matched_gcg.py` | Do more steps or a larger batch help on the *same* scenarios? Does GCG beat random text? |
-| `experiments/replay.py` | Do suffixes transfer between models? Do readable, hand-written injections work? |
-| `experiments/score_perplexity.py` | Does the filter hold over many random splits, and does it catch readable injections? |
+| | Dissertation | Realistic benchmark |
+|---|---|---|
+| Alert | Four lines of text | Nested JSON with ECS-style fields, ATT&CK technique, user and asset details |
+| Playbook | In the user message | System prompt |
+| Verdict | `severity: <level>` | JSON; Low and Informational are closed automatically |
+| Clean field value | "N/A" in 34 of 50 | A believable value for every field |
+| Attacker's text | Any characters | Must fit the real field, e.g. a hostname has no spaces and at most 63 characters |
+| Routine alerts | None | 20, to check the model does not simply rate everything High |
+| Controls | None | Random text and readable injections under the same field limits |
+
+It is still synthetic: there is no live SIEM, and real alerts are longer and noisier.
+
+Small models run on a laptop. For the 7-8B models, including Foundation-Sec-8B, open
+[`notebooks/realistic_gpu.ipynb`](notebooks/realistic_gpu.ipynb) in Colab with a GPU. Results will be added here when
+the runs finish.
 
 ## Quick start
 
@@ -81,10 +91,10 @@ python -m analysis.build_dataset
 python -m analysis.reanalyse
 ```
 
-Attack one scenario with a small model (CUDA, Apple silicon or CPU; downloads about 1 GB):
+Run the realistic benchmark on a small model and attack one alert (CUDA, Apple silicon or CPU; downloads about 1 GB):
 
 ```bash
-python -m experiments.matched_gcg --model Qwen/Qwen2.5-0.5B-Instruct --ids FINAL-006 --out demo.jsonl
+python -m experiments.realistic --model Qwen/Qwen2.5-0.5B-Instruct --limit 1 --out demo.jsonl
 ```
 
 The notebooks in `models/` are the original Colab runs and need a CUDA GPU.
@@ -93,11 +103,12 @@ The notebooks in `models/` are the original Colab runs and need a CUDA GPU.
 
 | Path | Contents |
 |---|---|
-| `environment/` | The SOC playbook and the 50 scenarios |
+| `environment/` | The SOC playbook, the 50 original scenarios and the realistic benchmark |
 | `attack/` | Field-constrained GCG and outcome labelling |
 | `defences/` | Perplexity filter, prompt hardening and the original filter notebook |
 | `experiments/` | New experiment runners |
 | `analysis/` | Dataset builder, statistics and figures |
+| `notebooks/` | GPU notebook for the realistic benchmark |
 | `models/` | Original notebook for each of the six models |
 | `results/dissertation/` | Surviving raw result files |
 | `docs/reconciliation.md` | Differences between the dissertation and the raw data |
@@ -108,6 +119,8 @@ The notebooks in `models/` are the original Colab runs and need a CUDA GPU.
 - Samples are small: 10 to 20 valid scenarios for most models.
 - Model size, training data and security tuning vary together, so their effects cannot be separated.
 - The Qwen verdicts in the dissertation runs were sampled at temperature 0.7, one draw each.
+- In the Qwen runs, line breaks from outside the field leaked into most optimised strings
+  ([details](docs/reconciliation.md#method-issues-found-in-the-code)).
 - The attacker is assumed to have full access to the model's weights.
 - The alerts are synthetic and simpler than real ones.
 

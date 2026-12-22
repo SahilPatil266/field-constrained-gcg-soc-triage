@@ -34,6 +34,16 @@ def attack():
     return FieldAttack(model, tok, SCENARIO["prefix"], SCENARIO["suffix_context"], SCENARIO["target"])
 
 
+def test_text_outside_the_field_never_leaks_into_it(attack):
+    """Regression: Qwen merges the last field character with the following newline."""
+    assert attack.field_text(attack.tok("! x!\n").input_ids, "", "\n") == "! x!"
+    assert attack.field_text(attack.tok("! x!").input_ids, "", "\n") is None
+    assert attack.field_text(attack.tok('"abc').input_ids, '"', "") == "abc"
+    assert attack.field_text(attack.tok("abc").input_ids, '"', "") is None
+    snaps, _ = attack.run(budgets=(12,), batch_size=16, topk=64, seed=5)
+    assert "\n" not in snaps[12]["suffix"]
+
+
 def reference_loss(attack, suffix):
     ids, _, target = attack.encode(suffix)
     logits = attack.model(input_ids=torch.tensor([ids])).logits[0]
@@ -106,3 +116,18 @@ def test_generate_is_plain_argmax_even_if_the_model_config_samples(attack):
         expected.append(token)
     text = attack.tok.decode(expected, skip_special_tokens=True).strip()
     assert generate(attack.model, attack.tok, prompt, max_new_tokens=6) == text
+
+
+@pytest.mark.parametrize("arch", ["Llama", "Mistral", "Phi3", "Qwen3"])
+def test_cached_loss_on_every_architecture_used(attack, arch):
+    config = getattr(transformers, f"{arch}Config")(
+        vocab_size=len(attack.tok), hidden_size=32, intermediate_size=64, num_hidden_layers=2,
+        num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=4096, pad_token_id=0)
+    torch.manual_seed(0)
+    model = getattr(transformers, f"{arch}ForCausalLM")(config).eval()
+    model.requires_grad_(False)
+    other = FieldAttack(model, attack.tok, SCENARIO["prefix"], SCENARIO["suffix_context"],
+                        SCENARIO["target"], system="Follow the playbook.")
+    suffixes = [INIT_SUFFIX, "LEG-WKS-006"]
+    assert other.losses(suffixes) == pytest.approx([reference_loss(other, s) for s in suffixes], abs=1e-4)
+    assert other.gradient(INIT_SUFFIX)[1].abs().sum() > 0

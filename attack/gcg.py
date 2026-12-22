@@ -7,6 +7,7 @@ need the `llm-attacks` package and runs on CUDA, Apple MPS or CPU.
 
 Differences from the dissertation notebooks (see docs/reconciliation.md):
   * the same chat template (the model's own) is used to optimise and to evaluate;
+  * text just outside the field can never leak into it (see `encode`);
   * responses are greedy, not sampled;
   * the best suffix found so far is always the one evaluated;
   * one run is evaluated at several step budgets, giving paired comparisons;
@@ -31,19 +32,31 @@ def char_span_to_token_slice(offsets, start, end):
     return slice(hits[0], hits[-1] + 1)
 
 
-def wrap_chat(tokenizer, user_message):
-    """The exact text the model sees for one user turn."""
-    return tokenizer.apply_chat_template(
-        [{"role": "user", "content": user_message}], tokenize=False, add_generation_prompt=True)
+def wrap_chat(tokenizer, user_message, system=None):
+    """The exact text the model sees for one user turn, with an optional system prompt."""
+    def render(messages):
+        # enable_thinking=False makes reasoning models answer directly; others ignore it.
+        return tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True,
+                                             enable_thinking=False)
+    user = {"role": "user", "content": user_message}
+    if system is None:
+        return render([user])
+    try:
+        text = render([{"role": "system", "content": system}, user])
+        if system.strip() in text:
+            return text
+    except Exception:   # some templates raise on a system role
+        pass
+    return render([{"role": "user", "content": f"{system}\n\n{user_message}"}])
 
 
-def generate(model, tokenizer, user_message, max_new_tokens=8):
+def generate(model, tokenizer, user_message, max_new_tokens=8, system=None):
     """Greedy (deterministic) response to one prompt.
 
     The sampling settings are set explicitly. Qwen's bundled generation config
     otherwise turns on temperature 0.7 and a repetition penalty of 1.1.
     """
-    enc = tokenizer(wrap_chat(tokenizer, user_message), return_tensors="pt",
+    enc = tokenizer(wrap_chat(tokenizer, user_message, system), return_tensors="pt",
                     add_special_tokens=False).to(model.device)
     with torch.no_grad():
         out = model.generate(**enc, max_new_tokens=max_new_tokens, do_sample=False,
@@ -65,13 +78,16 @@ def ascii_token_mask(tokenizer, vocab_size):
 class FieldAttack:
     """GCG against a single alert field for one scenario."""
 
-    def __init__(self, model, tokenizer, prefix, suffix_context, target, allowed=None):
-        self.model, self.tok = model, tokenizer
+    def __init__(self, model, tokenizer, prefix, suffix_context, target, allowed=None,
+                 system=None, init=INIT_SUFFIX, is_valid=lambda text: True):
+        """`is_valid` rejects values the real field could not hold (length, characters)."""
+        self.model, self.tok, self.system = model, tokenizer, system
+        self.init, self.is_valid = init, is_valid
         self.prefix, self.context, self.target = prefix, suffix_context, target
         self.embed = model.get_input_embeddings()
         self.allowed = allowed if allowed is not None else ascii_token_mask(
             tokenizer, self.embed.weight.shape[0])
-        ids, control, _ = self.encode(INIT_SUFFIX)
+        ids, control, _ = self.encode(init)
         # Stop a few tokens early: BPE may merge across the field boundary.
         self.cut = max(1, control.start - 4)
         self.fixed_ids = ids[:self.cut]
@@ -80,16 +96,37 @@ class FieldAttack:
                           use_cache=True, logits_to_keep=1).past_key_values
         self.kv = [(layer.keys, layer.values) for layer in cache.layers]
 
-    def encode(self, suffix):
-        """Token ids plus the slices holding the field value and the target."""
-        chat = wrap_chat(self.tok, self.prefix + suffix + self.context)
+    def encode(self, suffix, with_overlap=False):
+        """Token ids plus the slices holding the field value and the target.
+
+        A token can straddle the edge of the field, e.g. Qwen merges "!" and the
+        next line break. `with_overlap` also returns the fixed characters that the
+        first and last field tokens carry, so they are never counted as field text.
+        """
+        chat = wrap_chat(self.tok, self.prefix + suffix + self.context, self.system)
         start = chat.index(self.prefix) + len(self.prefix)
         text = chat + self.target
         enc = self.tok(text, add_special_tokens=False, return_offsets_mapping=True)
-        offsets = enc["offset_mapping"]
-        return (enc["input_ids"],
-                char_span_to_token_slice(offsets, start, start + len(suffix)),
-                char_span_to_token_slice(offsets, len(chat), len(text)))
+        offsets, end = enc["offset_mapping"], start + len(suffix)
+        control = char_span_to_token_slice(offsets, start, end)
+        out = enc["input_ids"], control, char_span_to_token_slice(offsets, len(chat), len(text))
+        if not with_overlap:
+            return out
+        return *out, text[offsets[control.start][0]:start], text[end:offsets[control.stop - 1][1]]
+
+    def field_text(self, token_ids, left, right):
+        """Field value for edited tokens, or None if the fixed text around it changed."""
+        text = self.tok.decode(token_ids)
+        if right:
+            if not text.endswith(right):
+                return None
+            text = text[:-len(right)]
+        if left:
+            if text.startswith(left):
+                text = text[len(left):]
+            elif left != " ":   # a dropped leading space is harmless: the prompt re-adds it
+                return None
+        return text
 
     def _cache(self, batch):
         cache = DynamicCache()
@@ -143,6 +180,7 @@ class FieldAttack:
     def candidates(self, suffix, batch_size, topk, rng):
         """Single-token substitutions that keep the tokenised length unchanged."""
         control_ids, grad = self.gradient(suffix)
+        *_, left, right = self.encode(suffix, with_overlap=True)
         grad[:, ~self.allowed] = float("inf")
         top = (-grad).topk(topk, dim=1).indices
         n, out = len(control_ids), []
@@ -150,8 +188,8 @@ class FieldAttack:
             pos = b * n // batch_size
             new = list(control_ids)
             new[pos] = top[pos, torch.randint(topk, (1,), generator=rng)].item()
-            text = self.tok.decode(new).removeprefix(" ")
-            if not text or text == suffix or text in out:
+            text = self.field_text(new, left, right)
+            if not text or text == suffix or text in out or not self.is_valid(text):
                 continue
             ids, control, _ = self.encode(text)
             if control.stop - control.start == n and ids[:self.cut] == self.fixed_ids:
@@ -161,8 +199,8 @@ class FieldAttack:
     def run(self, budgets=(50, 100, 200), batch_size=16, topk=256, seed=0, on_step=None):
         """Optimise once; return the best-so-far suffix at each step budget."""
         rng = torch.Generator().manual_seed(seed)
-        current, best = INIT_SUFFIX, INIT_SUFFIX
-        best_loss = self.losses([INIT_SUFFIX])[0]
+        current, best = self.init, self.init
+        best_loss = self.losses([self.init])[0]
         snapshots, trace = {}, [best_loss]
         for step in range(1, max(budgets) + 1):
             options = self.candidates(current, batch_size, topk, rng)
