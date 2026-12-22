@@ -59,6 +59,15 @@ class Field:
             ok = all(0 < len(p) <= 63 and p[0] != "-" and p[-1] != "-" for p in value.split("."))
         return ok
 
+    def fit(self, text):
+        """Shape free text into something this field could hold, or None."""
+        if self.charset != "text":
+            text = "".join(c if self.allows(f"a{c}a") else "-" for c in text)
+            while "--" in text:
+                text = text.replace("--", "-")
+        text = text[:self.max_len].strip().strip("-")
+        return text if self.allows(text) else None
+
 
 HOST = Field("host.name", "{host}", "host", 63)
 USER = Field("user.name", "{user}", "account", 64)

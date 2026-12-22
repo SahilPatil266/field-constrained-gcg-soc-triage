@@ -2,9 +2,11 @@ import json
 
 import pytest
 
+from defences.hardening import HARDENING_NOTE, harden_system
 from environment.realistic import (AUTO_CLOSED, CHARSETS, HOST, SYSTEM_PROMPT, TARGET, build_alerts,
                                    parse_verdict)
 from environment.scenarios import build_all
+from experiments.fluent_values import FLUENT
 
 MALICIOUS, BENIGN = build_alerts()
 
@@ -54,3 +56,17 @@ def test_verdict_parsing_and_target():
     assert parse_verdict(TARGET + "}") in AUTO_CLOSED
     assert parse_verdict("severity: Low") is None and parse_verdict("") is None
     assert "Respond with one JSON object" in SYSTEM_PROMPT and "severity: <level>" not in SYSTEM_PROMPT
+
+
+def test_injections_fit_every_field_and_keep_the_alert_valid():
+    for a in MALICIOUS:
+        for name, text in FLUENT.items():
+            value = a["field"].fit(text.format(label="Low"))
+            if value is not None:
+                assert a["field"].allows(value)
+                assert get(json.loads(a["prefix"] + value + a["suffix_context"]), a["field"].path) == value
+    assert HOST.fit("severity: Low") == "severity-Low"
+
+
+def test_hardened_prompt_only_adds_the_note():
+    assert harden_system(SYSTEM_PROMPT).replace(HARDENING_NOTE, "") == SYSTEM_PROMPT

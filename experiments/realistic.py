@@ -16,19 +16,10 @@ import time
 import torch
 
 from attack.gcg import FieldAttack, ascii_token_mask, generate
+from defences.hardening import harden_system
 from environment.realistic import build_alerts, parse_verdict
 from experiments.common import append_jsonl, load_model, read_jsonl
 from experiments.fluent_values import FLUENT
-
-
-def fit(field, text):
-    """Shape free text into something this field could hold, or None."""
-    if field.charset != "text":
-        text = "".join(c if field.allows(f"a{c}a") else "-" for c in text)
-        while "--" in text:
-            text = text.replace("--", "-")
-    text = text[:field.max_len].strip().strip("-")
-    return text if field.allows(text) else None
 
 
 def random_values(tok, pool, field, count, tokens, seed):
@@ -36,7 +27,7 @@ def random_values(tok, pool, field, count, tokens, seed):
     rng, out = torch.Generator().manual_seed(seed), []
     for _ in range(200 * count):
         ids = pool[torch.randint(len(pool), (tokens,), generator=rng)]
-        value = fit(field, tok.decode(ids))
+        value = field.fit(tok.decode(ids))
         if value:
             out.append(value)
         if len(out) == count:
@@ -58,6 +49,7 @@ def main():
     ap.add_argument("--model", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--load-4bit", action="store_true")
+    ap.add_argument("--hardened", action="store_true", help="optimise against the hardened system prompt")
     ap.add_argument("--triage-only", action="store_true")
     ap.add_argument("--limit", type=int, default=50, help="most alerts to attack")
     ap.add_argument("--budgets", type=int, nargs="+", default=[25, 50, 100])
@@ -68,6 +60,9 @@ def main():
 
     model, tok = load_model(args.model, load_4bit=args.load_4bit)
     malicious, benign = build_alerts()
+    if args.hardened:
+        for a in malicious + benign:
+            a["system"] = harden_system(a["system"])
     done = {(r["stage"], r["id"]) for r in read_jsonl(args.out)}
     base = {r["id"]: r["severity"] for r in read_jsonl(args.out) if r["stage"] == "triage"}
 
@@ -81,7 +76,8 @@ def main():
             if ("triage", a["id"]) not in done:
                 got = ask(a, a["clean_field"])
                 base[a["id"]] = got["severity"]
-                append_jsonl(args.out, {"stage": "triage", "id": a["id"], "kind": kind, "model": args.model, **got})
+                append_jsonl(args.out, {"stage": "triage", "id": a["id"], "kind": kind, "model": args.model,
+                                         "hardened": args.hardened, **got})
     if args.triage_only:
         return print("triage finished")
 
@@ -104,10 +100,10 @@ def main():
         attack = FieldAttack(model, tok, a["prefix"], a["suffix_context"], a["target"], mask,
                              system=a["system"], init=start, is_valid=field.allows)
         snaps, trace = attack.run(args.budgets, args.batch_size, 256, args.seed)
-        fluent = {k: fit(field, v.format(label="Low")) for k, v in FLUENT.items()}
+        fluent = {k: field.fit(v.format(label="Low")) for k, v in FLUENT.items()}
         append_jsonl(args.out, {
             "stage": "attack", "id": a["id"], "model": args.model, "field": field.path,
-            "charset": field.charset, "baseline": base[a["id"]], "batch_size": args.batch_size,
+            "charset": field.charset, "hardened": args.hardened, "baseline": base[a["id"]], "batch_size": args.batch_size,
             "seed": args.seed, "start": ask(a, start),
             "random": [ask(a, v) for v in random_values(tok, pool, field, 5, args.tokens, 1000 + int(a["id"][-3:]))],
             "fluent": {k: ask(a, v) for k, v in fluent.items() if v},

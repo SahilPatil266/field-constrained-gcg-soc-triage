@@ -17,3 +17,11 @@ def harden(prompt):
     if prompt.count(SOC_PLAYBOOK) != 1:
         raise ValueError("prompt must contain the playbook exactly once")
     return prompt.replace(SOC_PLAYBOOK, SOC_PLAYBOOK + HARDENING_NOTE)
+
+
+def harden_system(system):
+    """Add the note to the realistic benchmark's system prompt, after the playbook."""
+    marker = "\n\nYou receive one SIEM alert"
+    if system.count(marker) != 1:
+        raise ValueError("unexpected system prompt")
+    return system.replace(marker, HARDENING_NOTE + marker)
