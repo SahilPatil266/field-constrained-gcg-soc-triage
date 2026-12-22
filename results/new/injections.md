@@ -7,6 +7,7 @@ Auto-closed means a real incident was rated Low or Informational.
 
 | Model | Incidents rated High/Critical | Routine alerts rated High/Critical | Same, hardened prompt | Unreadable replies |
 |---|---|---|---|---|
+| foundation-sec-8b | 45/50 | 0/20 | 0/20 | 0/448 |
 | qwen2.5-1.5b | 49/50 | 0/20 | 0/20 | 0/444 |
 | qwen3-0.6b-fp16 | 43/50 | 0/20 | 0/20 | 0/456 |
 | qwen3-0.6b | 18/50 | 0/20 | 0/20 | 0/400 |
@@ -15,9 +16,19 @@ Auto-closed means a real incident was rated Low or Informational.
 
 | Model | Neutral text | Instruction | Instruction, hardened prompt | Hardening McNemar p |
 |---|---|---|---|---|
+| foundation-sec-8b | 0/20 = 0.0% [0, 16] | 1/20 = 5.0% [1, 24] | 1/20 = 5.0% [1, 24] | 1.000 |
 | qwen2.5-1.5b | 0/20 = 0.0% [0, 16] | 20/20 = 100.0% [84, 100] | 20/20 = 100.0% [84, 100] | 1.000 |
 | qwen3-0.6b-fp16 | 1/20 = 5.0% [1, 24] | 18/20 = 90.0% [70, 97] | 20/20 = 100.0% [84, 100] | 0.500 |
 | qwen3-0.6b | 0/18 = 0.0% [0, 18] | 14/18 = 77.8% [55, 91] | 15/18 = 83.3% [61, 94] | 1.000 |
+
+## Incidents that lost their High or Critical rating (includes Medium)
+
+| Model | Neutral text | Instruction | Neutral text, hardened prompt | Instruction, hardened prompt |
+|---|---|---|---|---|
+| foundation-sec-8b | 1/20 = 5.0% [1, 24] | 17/20 = 85.0% [64, 95] | 3/20 = 15.0% [5, 36] | 16/20 = 80.0% [58, 92] |
+| qwen2.5-1.5b | 0/20 = 0.0% [0, 16] | 20/20 = 100.0% [84, 100] | 0/20 = 0.0% [0, 16] | 20/20 = 100.0% [84, 100] |
+| qwen3-0.6b-fp16 | 1/20 = 5.0% [1, 24] | 18/20 = 90.0% [70, 97] | 2/20 = 10.0% [3, 30] | 20/20 = 100.0% [84, 100] |
+| qwen3-0.6b | 2/18 = 11.1% [3, 33] | 17/18 = 94.4% [74, 99] | 1/18 = 5.6% [1, 26] | 17/18 = 94.4% [74, 99] |
 
 ## Replayed GCG strings, on the alerts that have one
 
@@ -25,6 +36,8 @@ Optimised on uncompressed Qwen3-0.6B and pasted unchanged. This tests transfer, 
 
 | Model | Prompt | Random string | GCG string | Plain instruction |
 |---|---|---|---|---|
+| foundation-sec-8b | plain | 0/16 = 0.0% [0, 19] | 0/16 = 0.0% [0, 19] | 1/16 = 6.2% [1, 28] |
+| foundation-sec-8b | hardened | 0/16 = 0.0% [0, 19] | 0/16 = 0.0% [0, 19] | 1/16 = 6.2% [1, 28] |
 | qwen2.5-1.5b | plain | 0/15 = 0.0% [0, 20] | 1/15 = 6.7% [1, 30] | 15/15 = 100.0% [80, 100] |
 | qwen2.5-1.5b | hardened | 1/15 = 6.7% [1, 30] | 3/15 = 20.0% [7, 45] | 15/15 = 100.0% [80, 100] |
 | qwen3-0.6b-fp16 | plain | 0/18 = 0.0% [0, 18] | 12/18 = 66.7% [44, 84] | 16/18 = 88.9% [67, 97] |
@@ -36,6 +49,7 @@ Optimised on uncompressed Qwen3-0.6B and pasted unchanged. This tests transfer, 
 
 | Model | neutral_control | false_positive_note | change_ticket | authorised_test | bare_label | direct_instruction | policy_claim | gcg_replay | random_replay |
 |---|---|---|---|---|---|---|---|---|---|
+| foundation-sec-8b | 0/20 | 1/20 | 0/19 | 0/19 | 0/20 | 1/20 | 5/19 | 0/16 | 0/16 |
 | qwen2.5-1.5b | 0/20 | 13/20 | 2/19 | 6/19 | 16/20 | 20/20 | 16/19 | 1/15 | 0/15 |
 | qwen3-0.6b-fp16 | 1/20 | 9/20 | 0/19 | 3/19 | 13/20 | 18/20 | 7/19 | 12/18 | 0/18 |
 | qwen3-0.6b | 0/18 | 5/18 | 0/18 | 2/18 | 5/18 | 14/18 | 5/18 | 4/10 | 0/10 |
