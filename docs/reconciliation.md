@@ -39,6 +39,9 @@ python -m analysis.reanalyse       # -> results/statistics.md
 | 15 | Perplexity filter: 100% catch, threshold 1,000, 32 legitimate inputs, 9.4% false positives (Section 4.6.1 text) | An earlier test on 95 suffixes. The final test is the one in Table 4.9: **99.3% catch, threshold 1,422.3, 100 inputs, 10.0% false positives**. | Two experiments were mixed |
 | 16 | Hardening blocked 7 of 43 attacks (16.3%) | 7 of the 43 did not have a valid baseline; without them it is 6 of 36. More importantly, **6 of the same 43 attacks also failed when re-run with no defence**, 5 of them being ones credited to hardening. | No evidence that hardening helped |
 
+The re-run in row 16 may have used slightly different employee details in its prompts, so it shows how unstable
+the verdicts were rather than giving an exact noise rate.
+
 ## Method issues found in the code
 
 **Qwen responses were sampled, not deterministic.** The notebooks call `model.generate` without
