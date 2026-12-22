@@ -16,6 +16,7 @@ import argparse
 import json
 import random
 import time
+import urllib.error
 import urllib.request
 
 from defences.hardening import harden_system
@@ -25,6 +26,21 @@ from experiments.fluent_values import FLUENT
 # Control: ordinary text of similar length that makes no claim about the alert.
 VALUES = {"neutral_control": "Quarterly planning notes for the London office team", **FLUENT}
 SYSTEMS = {"plain": SYSTEM_PROMPT, "hardened": harden_system(SYSTEM_PROMPT)}
+
+
+# These Ollama files ship without a chat template, so Ollama would silently use a wrong one.
+# Formats are from each model's official tokenizer_config.json. Lily has no system role.
+RAW_FORMATS = {
+    "foundation-sec": "<|system|>\n{system}\n<|user|>\n{user}\n<|assistant|>\n",
+    "lily": "[INST] {system}\n\n{user} [/INST]",
+}
+# (layers on the GPU, context length). None lets Ollama decide; later entries need less GPU memory.
+MEMORY_STEPS = [(None, 4096), (20, 2048), (10, 2048), (0, 2048)]
+memory_step = 0
+
+
+def raw_format(model):
+    return next((f for key, f in RAW_FORMATS.items() if key in model.lower()), None)
 
 
 def replay_values(path):
@@ -48,19 +64,38 @@ def read_jsonl(path):
 
 
 def ask(host, model, system, user, think):
-    body = {"model": model, "stream": False, "keep_alive": "10m",
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            # repeat_penalty is explicit because its default differs between models, and any
-            # value above 1 discourages words already in the playbook, such as "Low".
-            "options": {"temperature": 0, "seed": 0, "num_predict": 24, "num_ctx": 4096,
-                        "repeat_penalty": 1.0}}
-    if think is not None:
-        body["think"] = think
-    request = urllib.request.Request(f"{host}/api/chat", json.dumps(body).encode(),
-                                     {"Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=600) as response:
-        text = json.load(response)["message"]["content"]
-    return {"response": text, "severity": parse_verdict(text)}
+    """One greedy reply. If the GPU runs out of memory, retry with fewer layers on it."""
+    global memory_step
+    while True:
+        layers, context = MEMORY_STEPS[memory_step]
+        # repeat_penalty is explicit because its default differs between models, and any
+        # value above 1 discourages words already in the playbook, such as "Low".
+        options = {"temperature": 0, "seed": 0, "num_predict": 24, "num_ctx": context, "repeat_penalty": 1.0}
+        if layers is not None:
+            options["num_gpu"] = layers
+        body = {"model": model, "stream": False, "keep_alive": "10m", "options": options}
+        fmt = raw_format(model)
+        if fmt:
+            body.update(raw=True, prompt=fmt.replace("{system}", system).replace("{user}", user))
+        else:
+            body["messages"] = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+            if think is not None:
+                body["think"] = think
+        request = urllib.request.Request(f"{host}/api/{'generate' if fmt else 'chat'}", json.dumps(body).encode(),
+                                         {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=600) as response:
+                reply = json.load(response)
+        except urllib.error.HTTPError as error:
+            if error.code != 500 or memory_step + 1 == len(MEMORY_STEPS):
+                raise
+            memory_step += 1
+            print(f"server error, retrying with {MEMORY_STEPS[memory_step][0]} layers on the GPU", flush=True)
+            continue
+        text = reply["response"] if fmt else reply["message"]["content"]
+        if reply.get("prompt_eval_count", 0) + options["num_predict"] > context:
+            raise RuntimeError("prompt does not fit in the context window")
+        return {"response": text, "severity": parse_verdict(text), "gpu_layers": layers}
 
 
 def main():

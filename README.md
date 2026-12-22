@@ -101,8 +101,17 @@ used 10 incidents and 100 steps:
 | Qwen2.5-1.5B, uncompressed | 0/10 | 3/10 = 30% [11, 60] | 10/10 = 100% [72, 100] | p = 0.016 |
 | Qwen3-0.6B, hardened prompt | 0/10 | 3/10 = 30% [11, 60] | 10/10 = 100% [72, 100] | p = 0.016 |
 
-GCG was still improving at step 100, so 400-step runs are in progress. On the 10 incidents run both ways, GCG closed
+On the 10 Qwen3-0.6B incidents run both ways, GCG closed
 7 with the normal prompt and 3 when optimised against the hardened one, a gap that could be chance (p = 0.22).
+
+**With more steps, GCG nearly caught up.** The same 5 incidents on Qwen2.5-1.5B at each step count:
+
+| 100 steps | 200 steps | 400 steps | Plain instruction |
+|---|---|---|---|
+| 0/5 | 2/5 | 4/5 = 80% [38, 96] | 5/5 = 100% [57, 100] |
+
+Five incidents are too few for significance (100 vs 400 steps: 4 gained, 0 lost, p = 0.125). A GCG failure at 100 steps
+can simply mean the search was too short.
 
 **The plain instruction worked on every model that could triage, and hardening the prompt did not stop it:**
 
@@ -123,7 +132,7 @@ Critical, against 43 of 50 uncompressed.
 
 Full tables: [GCG](results/new/realistic.md), [plain injections and replayed strings](results/new/injections.md).
 
-Still to come: 400-step GCG runs and plain injections on larger models. For GCG on the 7-8B models, including Foundation-Sec-8B, open
+Still to come: a 400-step GCG run on Qwen3-0.6B and plain injections on larger models. For GCG on the 7-8B models, including Foundation-Sec-8B, open
 [`notebooks/realistic_gpu.ipynb`](notebooks/realistic_gpu.ipynb) in Colab with a GPU. The notebook has not been tested
 on a GPU yet.
 
