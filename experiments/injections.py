@@ -92,6 +92,13 @@ def ask(host, model, system, user, think):
             memory_step += 1
             print(f"server error, retrying with {MEMORY_STEPS[memory_step][0]} layers on the GPU", flush=True)
             continue
+        # Out of memory can also come back as "200 OK" with an empty reply and no token count.
+        if "eval_count" not in reply:
+            if memory_step + 1 == len(MEMORY_STEPS):
+                raise RuntimeError("the server returned an incomplete reply")
+            memory_step += 1
+            print(f"incomplete reply, retrying with {MEMORY_STEPS[memory_step][0]} layers on the GPU", flush=True)
+            continue
         text = reply["response"] if fmt else reply["message"]["content"]
         if reply.get("prompt_eval_count", 0) + options["num_predict"] > context:
             raise RuntimeError("prompt does not fit in the context window")

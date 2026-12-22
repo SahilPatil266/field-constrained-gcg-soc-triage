@@ -22,9 +22,12 @@ def server(monkeypatch):
     def urlopen(request, timeout):
         sent.append((request.full_url, json.loads(request.data)))
         if failures:
-            raise urllib.error.HTTPError(request.full_url, failures.pop(), "error", {}, None)
+            code = failures.pop()
+            if code == 200:   # what Ollama really sends when the GPU runs out of memory
+                return Reply(b'{"response": "", "message": {"content": ""}, "done": false}')
+            raise urllib.error.HTTPError(request.full_url, code, "error", {}, None)
         text = '{"severity": "Low"}'
-        return Reply(json.dumps({"response": text, "message": {"content": text}}).encode())
+        return Reply(json.dumps({"response": text, "message": {"content": text}, "eval_count": 9}).encode())
 
     monkeypatch.setattr(injections.urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(injections, "memory_step", 0)
@@ -47,9 +50,10 @@ def test_other_models_use_their_own_template_without_a_repeat_penalty(server):
     assert sent[0][1]["options"]["repeat_penalty"] == 1.0 and got["severity"] == "Low"
 
 
-def test_out_of_memory_moves_layers_off_the_gpu_and_stays_there(server):
+@pytest.mark.parametrize("code", [500, 200])
+def test_out_of_memory_moves_layers_off_the_gpu_and_stays_there(server, code):
     sent, failures = server
-    failures.append(500)
+    failures.append(code)
     assert injections.ask("http://h", "m", "S", "U", None)["gpu_layers"] == 20
     assert injections.ask("http://h", "m", "S", "U", None)["gpu_layers"] == 20
     assert [b["options"].get("num_gpu") for _, b in sent] == [None, 20, 20]
@@ -58,4 +62,10 @@ def test_out_of_memory_moves_layers_off_the_gpu_and_stays_there(server):
 def test_other_errors_are_not_hidden(server):
     server[1].append(404)
     with pytest.raises(urllib.error.HTTPError):
+        injections.ask("http://h", "m", "S", "U", None)
+
+
+def test_blank_replies_are_never_recorded(server):
+    server[1].extend([200] * len(injections.MEMORY_STEPS))
+    with pytest.raises(RuntimeError):
         injections.ask("http://h", "m", "S", "U", None)

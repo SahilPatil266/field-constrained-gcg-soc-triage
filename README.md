@@ -132,7 +132,9 @@ Critical, against 43 of 50 uncompressed.
 
 Full tables: [GCG](results/new/realistic.md), [plain injections and replayed strings](results/new/injections.md).
 
-Still to come: a 400-step GCG run on Qwen3-0.6B and plain injections on larger models. For GCG on the 7-8B models, including Foundation-Sec-8B, open
+Still to come: a 400-step GCG run on Qwen3-0.6B and plain injections on Foundation-Sec-8B and other larger models. The
+raw files `realistic_qwen3-0.6b_long.jsonl` and `injections_foundation-sec-8b.jsonl` in `results/new/` are partial
+snapshots of those runs, so they are left out of the tables and no conclusion should be drawn from them yet. For GCG on the 7-8B models, including Foundation-Sec-8B, open
 [`notebooks/realistic_gpu.ipynb`](notebooks/realistic_gpu.ipynb) in Colab with a GPU. The notebook has not been tested
 on a GPU yet.
 
