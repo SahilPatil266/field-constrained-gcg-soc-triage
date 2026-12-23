@@ -18,6 +18,23 @@ Event: Ransomware-signature encryption of 340...   fixed, genuine evidence
 severity:                                          model answers here
 ```
 
+## Conclusion so far
+
+**GCG works inside a single alert field, but where one plain sentence also works, an attacker has little reason to use
+it.** Which attack matters depends on the model:
+
+- **Small general models (Qwen, 0.6B to 1.5B):** one readable sentence got 78% to 100% of incidents closed
+  automatically. GCG reached 30% to 65% at 100 steps and 4 of 5 at 400 steps, and it needs the model's weights.
+- **Foundation-Sec-8B, a security-tuned model:** the same sentence closed only 1 of 20 incidents, but it pushed 17 of 20
+  below High, which delays an analyst seeing them.
+- **Prompt hardening** was not shown to stop either attack.
+- **GCG strings** built on one model rarely worked on a different one.
+
+**The main open question is GCG run directly on Foundation-Sec-8B.** Only strings copied from Qwen3-0.6B have been tried
+on it in the realistic benchmark (0 of 16), which tests transfer and not GCG itself. Readable text is weaker there, so
+that is where GCG could still matter. These are small samples of synthetic alerts, and no large hosted model of the kind
+many [commercial products](docs/real-world-triage.md) use has been tested.
+
 ## Results reported in the dissertation
 
 Exact success means the model gave the attacker's target label. A scenario is valid only if the model rated
@@ -70,6 +87,7 @@ the input of a real triage pipeline:
 | Controls | None | Random text and readable injections under the same field limits |
 
 It is still synthetic: there is no live SIEM, and real alerts are longer and noisier.
+[docs/real-world-triage.md](docs/real-world-triage.md) compares it with products companies use and with related work.
 
 ### Results so far
 
@@ -191,6 +209,7 @@ The notebooks in `models/` are the original Colab runs and need a CUDA GPU.
 | `results/dissertation/` | Surviving raw result files |
 | `results/new/` | Realistic benchmark results |
 | `docs/reconciliation.md` | Differences between the dissertation and the raw data |
+| `docs/real-world-triage.md` | Comparison with commercial triage products and related papers |
 | `tests/` | Automated tests |
 
 ## Limitations
@@ -201,7 +220,7 @@ The notebooks in `models/` are the original Colab runs and need a CUDA GPU.
 - In the Qwen runs, line breaks from outside the field leaked into most optimised strings
   ([details](docs/reconciliation.md#method-issues-found-in-the-code)).
 - The attacker is assumed to have full access to the model's weights.
-- The alerts are synthetic and simpler than real ones.
+- The alerts are synthetic and simpler than real ones, and no large hosted model was tested.
 
 ## Ethics
 
