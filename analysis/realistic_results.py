@@ -11,6 +11,7 @@ from environment.realistic import AUTO_CLOSED
 
 URGENT = ("High", "Critical")
 NEW = ROOT / "results" / "new"
+UNFINISHED = {"realistic_qwen3-0.6b_long"}   # stopped after 3 of 10 planned incidents
 
 
 def p_text(p):
@@ -58,6 +59,8 @@ def main():
         name = rows[0]["model"].split("/")[-1] + (", hardened prompt" if rows[0].get("hardened") else "")
         if "_long" in path.stem:
             name += ", long run"
+        if path.stem in UNFINISHED:
+            name += " (unfinished, do not use)"
         q, a, t = summarise(rows)
         quality.append([name, *q])
         if a:
